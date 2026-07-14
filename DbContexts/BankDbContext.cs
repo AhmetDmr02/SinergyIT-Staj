@@ -6,7 +6,7 @@ namespace SinergyIT_Staj.DbContexts
     public class BankDbContext : DbContext
     {
         public BankDbContext(DbContextOptions<BankDbContext> options) : base(options) { }
-        public DbSet<BankTransaction> Banks { get; set; }
+        public DbSet<BankTransaction> BankTransactions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

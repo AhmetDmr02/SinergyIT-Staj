@@ -1,4 +1,6 @@
-﻿namespace SinergyIT_Staj.Transaction
+﻿using SinergyIT_Staj.BankAPI.Interfaces;
+
+namespace SinergyIT_Staj.Transaction
 {
     public class BankTransaction
     {
@@ -10,5 +12,20 @@
         public bool IsSuccess { get; set; }
         public string Message { get; set; }
         public string TransactionId { get; set; }
+    }
+
+    public static class BankTransactionExtensions
+    {
+        public static PaymentResponse BuildResponseFromTransaction(this BankTransaction existingTransaction, string additionalMessage = "")
+        {
+            return new PaymentResponse
+            {
+                IsSuccess = existingTransaction.IsSuccess,
+                TransactionId = existingTransaction.TransactionId,
+                AmountProcessed = existingTransaction.Amount,
+                Message = existingTransaction.Message + " " + additionalMessage,
+                DateProcessed = existingTransaction.TransactionDate
+            };
+        }
     }
 }

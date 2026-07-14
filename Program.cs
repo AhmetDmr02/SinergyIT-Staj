@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using SinergyIT_Staj.DbContexts;
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddCors(options =>
