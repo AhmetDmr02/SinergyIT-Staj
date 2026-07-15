@@ -12,12 +12,12 @@ namespace SinergyIT_Staj.BankAPI.BankServiceProvider
     /// </summary>
     public class BankServiceProvider : IBankService
     {
-        private BankDbContext _context;
+        private IBankDatabaseWrapper _databaseWrapper;
         private List<IBankServiceTestCase> _testCases;
 
-        public BankServiceProvider(BankDbContext context)
+        public BankServiceProvider(IBankDatabaseWrapper dbWrapper)
         {
-            _context = context;
+            _databaseWrapper = dbWrapper;
 
             _testCases = new List<IBankServiceTestCase>();
 
@@ -37,7 +37,7 @@ namespace SinergyIT_Staj.BankAPI.BankServiceProvider
 
         public async Task<PaymentResponse> ProcessTransaction(PaymentRequest paymentRequest, string IdempotencyKey)
         {
-            var existingTransaction = await _context.BankTransactions.AsNoTracking().FirstOrDefaultAsync(x => x.IdempotencyKey == IdempotencyKey);
+            var existingTransaction = await _databaseWrapper.GetByIdempotencyKey(IdempotencyKey);
 
             if (existingTransaction != null)
             {
@@ -56,19 +56,17 @@ namespace SinergyIT_Staj.BankAPI.BankServiceProvider
                 TransactionDate = DateTime.UtcNow
             };
 
-            _context.BankTransactions.Add(pendingTransaction);
+            await _databaseWrapper.AddAsync(pendingTransaction);
 
             try
             {
-                await _context.SaveChangesAsync();
+                await _databaseWrapper.SaveChangesAsync();
             }
             catch (DbUpdateException)
             {
-                _context.ChangeTracker.Clear();
+                _databaseWrapper.ClearChangeTracker();
 
-                var concurrentTransaction = await _context.BankTransactions
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(t => t.IdempotencyKey == IdempotencyKey);
+                var concurrentTransaction = await _databaseWrapper.GetByIdempotencyKey(IdempotencyKey);
 
                 if (concurrentTransaction != null)
                 {
@@ -106,7 +104,7 @@ namespace SinergyIT_Staj.BankAPI.BankServiceProvider
             pendingTransaction.Message = response.Message;
             pendingTransaction.TransactionId = response.TransactionId;
 
-            await _context.SaveChangesAsync();
+            await _databaseWrapper.SaveChangesAsync();
 
             return response;
         }
