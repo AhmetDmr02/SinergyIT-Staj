@@ -1,16 +1,16 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using SinergyIT_Staj.BankAPI.Interfaces;
+using SinergyIT_Staj.BankAPI.Transaction;
 using SinergyIT_Staj.DbContexts;
-using SinergyIT_Staj.Transaction;
 using System.Threading.Tasks;
 
 namespace SinergyIT_Staj.BankAPI.Database
 {
-    public class BankDBService : IBankDatabaseWrapper
+    public class BankDbService : IBankDatabaseWrapper
     {
         private BankDbContext _dbContext;
 
-        public BankDBService(BankDbContext dbContext)
+        public BankDbService(BankDbContext dbContext)
         {
             _dbContext = dbContext;
         }

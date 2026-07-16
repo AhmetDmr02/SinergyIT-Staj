@@ -1,6 +1,4 @@
-﻿using SinergyIT_Staj.Transaction;
-
-namespace SinergyIT_Staj.BankAPI.Interfaces
+﻿namespace SinergyIT_Staj.BankAPI.Interfaces
 {
     public class PaymentRequest
     {

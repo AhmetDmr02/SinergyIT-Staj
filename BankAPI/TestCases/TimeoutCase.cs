@@ -15,7 +15,7 @@ namespace SinergyIT_Staj.BankAPI.TestCases
         public async Task<PaymentResponse> ProcessTest(PaymentRequest bankTransaction)
         {
             return new PaymentResponse { IsSuccess = false, TransactionId = "Transaction Timeout " + Guid.NewGuid().ToString(),
-                AmountProcessed = 0, Message = "Timeout Error", DateProcessed = DateTime.Now };
+                AmountProcessed = 0, Message = "Timeout Error", DateProcessed = DateTime.UtcNow };
         }
     }
 }

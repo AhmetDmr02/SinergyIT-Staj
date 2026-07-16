@@ -1,6 +1,6 @@
 ﻿using SinergyIT_Staj.BankAPI.Interfaces;
 
-namespace SinergyIT_Staj.Transaction
+namespace SinergyIT_Staj.BankAPI.Transaction
 {
     public class BankTransaction
     {

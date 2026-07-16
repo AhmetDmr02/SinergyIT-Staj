@@ -1,7 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Moq;
 using SinergyIT_Staj.BankAPI.Interfaces;
-using SinergyIT_Staj.Transaction;
+using SinergyIT_Staj.BankAPI.Transaction;
 using Xunit;
 using BankServiceClass = SinergyIT_Staj.BankAPI.BankServiceProvider.BankServiceProvider;
 

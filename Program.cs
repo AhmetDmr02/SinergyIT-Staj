@@ -1,5 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SinergyIT_Staj.BankAPI.BankServiceProvider;
+using SinergyIT_Staj.BankAPI.Database;
+using SinergyIT_Staj.BankAPI.Interfaces;
 using SinergyIT_Staj.DbContexts;
+using SinergyIT_Staj.ShopAPI;
+using SinergyIT_Staj.ShopAPI.CRUD;
+using SinergyIT_Staj.ShopAPI.Interfacecs;
+using AutoMapper;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +20,25 @@ builder.Services.AddCors(options =>
               .AllowAnyMethod();
     });
 });
+
+builder.Services.AddDbContext<ShopDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("ShopDbConnection")));
+builder.Services.AddDbContext<BankDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("BankDbConnection")));
+
+builder.Services.AddScoped<IProductRepository, ProductRepository>();
+builder.Services.AddScoped<IBankService, BankServiceProvider>();
+builder.Services.AddScoped<IBankDatabaseWrapper, BankDbService>();
+
+builder.Services.AddAutoMapper(cfg =>
+{
+    cfg.AddMaps(typeof(ProductMapper).Assembly);
+});
+
+#region Shop Crud Classes
+builder.Services.AddScoped<ShopCreateProduct>();
+builder.Services.AddScoped<ShopReadProduct>();
+builder.Services.AddScoped<ShopUpdateProduct>();
+builder.Services.AddScoped<ShopRemoveProduct>();
+#endregion
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();

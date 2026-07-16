@@ -16,7 +16,7 @@ namespace SinergyIT_Staj.BankAPI.TestCases
         {
             return new PaymentResponse 
             { IsSuccess = false, TransactionId = "Not enough funds " + Guid.NewGuid().ToString(),
-                AmountProcessed = 0, Message = "Not enough funds", DateProcessed = DateTime.Now };
+                AmountProcessed = 0, Message = "Not enough funds", DateProcessed = DateTime.UtcNow };
         }
     }
 }

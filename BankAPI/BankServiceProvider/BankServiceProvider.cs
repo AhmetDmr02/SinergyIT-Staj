@@ -1,7 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using SinergyIT_Staj.BankAPI.Interfaces;
+using SinergyIT_Staj.BankAPI.Transaction;
 using SinergyIT_Staj.DbContexts;
-using SinergyIT_Staj.Transaction;
 using System.Reflection;
 
 namespace SinergyIT_Staj.BankAPI.BankServiceProvider

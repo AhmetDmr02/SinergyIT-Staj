@@ -1,5 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using SinergyIT_Staj.Transaction;
+using SinergyIT_Staj.BankAPI.Transaction;
 
 namespace SinergyIT_Staj.DbContexts
 {
