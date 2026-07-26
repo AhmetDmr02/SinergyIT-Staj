@@ -420,7 +420,7 @@ namespace SinergyIT_Staj.ShopAPI.UnitTests
 
         #endregion
 
-        #region Delete Test
+        #region Delete Testwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
 
         /// <summary>
         /// Veritabanında bulunmayan bir ID (999) silinmek istendiğinde işlemin false döndüğünü,
@@ -466,16 +466,16 @@ Test sonuçlarının doğrulanmasında kullanılan **Assert** ifadeleri ise şu 
 
 ---
 
-## Test Süreçlerindeki Pain Point ve Moq Kütüphanesinin Çözümü
+## Test Süreçlerindeki Sorunlar ve Moq Kütüphanesinin Çözümü
 
 ### Yaşanan Temel Problem
 
 Yazılım mimarilerinde bir sınıfın iş mantığı test edilmek istendiğinde, o sınıfın bağımlı olduğu dış servisler (veritabanı, finansal API'ler, dosya sistemi vb.) ciddi problemler yaratır.
 
-Gerçek bağımlılıklarla test koşturmaya çalışıldığında şu sorunlar ortaya çıkar:
-1. **Testlerin Yavaşlaması:** Her birim testinde veritabanına I/O bağlantısı yapmak test süresini milisaniyelere indirmek yerine saniyelere çıkarır.
-2. **Kırılganlık ve Tutarsızlık (Flaky Tests):** Veritabanındaki bir verinin silinmesi, ağ kesintisi veya dış servisin yanıt vermemesi durumunda yazılan iş mantığı doğru olsa bile testler kalmaya başlar.
-3. **Elle Sahte Sınıf (Fake/Stub) Yazma Maliyeti:** `IProductRepository` gibi arayüzler için elle `FakeProductRepository` sınıfları oluşturulduğunda, arayüze eklenen her yeni metod tüm sahte sınıfların elle güncellenmesini gerektirir.
+Gerçek dependency ile test yapılmaya çalışıldığında şu sorunlar ortaya çıkar:
+1. **Testlerin Yavaşlaması:** Her unit testinde veritabanı bağlantısı yapmak test süresini milisaniyelere indirmek yerine saniyelere çıkarır.
+2. **Kırılganlık ve Tutarsızlık:** Veritabanındaki bir verinin silinmesi, ağ kesintisi veya dış servisin yanıt vermemesi durumunda yazılan iş mantığı doğru olsa bile testler kalmaya başlar.
+3. **Elle Sahte Sınıf Yazma Maliyeti:** `IProductRepository` gibi arayüzler için elle `FakeProductRepository` sınıfları oluşturulduğunda, arayüze eklenen her yeni metod tüm sahte sınıfların elle güncellenmesini gerektirir.
 
 ### Moq ve Dynamic Proxy Çözümü
 
@@ -501,6 +501,7 @@ Domain modelleri ile DTO nesneleri arasındaki nesne haritalama (mapping) işlem
 ### CRUD Testlerinin Yürütülmesi
 ShopAPI içerisindeki ekleme (`ShopCreateProduct`), okuma (`ShopReadProduct`), güncelleme (`ShopUpdateProduct`) ve silme (`ShopRemoveProduct`) sınıflarının birim testleri yürütülürken gerçek veritabanı yerine `IProductRepository` arayüzü Moq ile taklit edilir. 
 
+Ayrıca *ShopController.cs* ile local MSSQL kullanarak tabloların oluşturulmasını ve ShopAPI içerisindeki CRUD işlemlerini bizzat swagger ile test edip SQL Object Explorer üzerinden gözlemledim.
 ---
 
 # Saga Patterns
@@ -531,7 +532,7 @@ Yani özetlemek gerekirse:
 
 - State takibi çok daha kolaydır, Choreography'de state takibi metot içinde yapıldığı için takibi ve geri sarımı daha zordur.
 
-### Peki o zaman Orchestration dezavantajları ne
+### Orchestration dezavantajları
 
 Öncelikle oyun geliştirme geçmişi olan birisi olarak kesin gözle gördüğüm en büyük problem, Orchestration yaklaşımının God-Class üretmeye çok meyilli olması. Servis büyüdükçe araya yeni bir transaction sıkıştırmak, özellikle pattern Open Closed Principle'a uygun yapılmadıysa sancılı bir süreç olabilir.
 
@@ -554,6 +555,92 @@ Burada dikkat etmeniz gereken bir nokta var: Eğer bu adımlardan herhangi biri 
     
 ![State Şeması](resources/OrchestrationState.png)
 
+Şemada görebileceğiniz üzere, Orchestrator akışın her adımını bir State Machine mantığıyla veritabanına kaydederek ilerliyor. Sisteme bir istek düştüğünde öncelikle CorrelationId veya IdempotencyKey ile veritabanına bakılır. Eğer işlem daha önce başlatılmışsa, mevcut duruma göre (Completed, Still Processing vb.) direkt yanıt dönülür. İşlem yeniyse Orchestrator State'i Initial olarak başlar.
+
+Sipariş akışı adım adım şu şekilde ilerler:
+
+Stok Rezervasyonu: Orchestrator state'i ReservingStock yapılır. Stock Service, ProcessedServicesDb tablosuna Pending statüsünde kaydedilir. Stock isteği atılır ve işlem başarılı olursa DB'deki kayıt Success durumuna çekilir.
+
+Ödeme Alınması: State PaymentPending olur. Payment Service DB'ye Pending olarak yazılır. Request başarılı dönerse kayıt Success güncellenir.
+
+Kargo Hazırlığı: State ShipmentPending olur. Shipment Service DB'ye Pending olarak kaydedilip işlem sonrası Success yapılır. Her şey yolunda gittiyse süreç OrderCompleted statüsü ile son bulur.
+
+#### Neden Her İşlemden Önce Veritabanına "Pending" Yazıyoruz?
+
+Bu kurgunun en önemli ve hayat kurtaran esprisi elektrik kesintileri ve sistem çökmeleridir. Bir servise istek attığımız anda memory'deki orchestrator objesi işini bitirip ölebilir ve yanıt beklerken işlemi RabbitMQ gibi bir message broker'a devredebilir.
+
+Sistemde arka planda pending call'ları dinleyen consumer'lar bulunur. Sistemin aniden çökmesi, sunucunun kapanması veya elektrik gitmesi gibi senaryolarda, sistem yeniden ayağa kalktığında bu consumer'lar veritabanına gidip "Hangi işlemler Pending kalmış?" diyerek yarım kalan işleri bulur. Böylece işlemler havada asılı kalmaz, sistem memory'ye bağımlı olmadan güvenle kaldığı yerden devam eder.
+
+#### Hata Durumu ve Geri Sarım (Compensation)
+Diyelim ki ödeme işlemi sırasında müşteri bakiyesi yetersiz çıktı veya ağ hatası (OnFailed) yaşandı. Bu durumda şu adımlar devreye girer:
+
+Orchestrator state'i derhal OrderFailed konumuna çekilir.
+
+Veritabanından o ana kadar işleme girmiş olan (Success veya Pending statüsündeki) ProcessedServices kayıtları çekilir.
+
+LIFO (Last-In-First-Out) mantığıyla, yani sondan başa doğru bir döngü başlatılır.
+
+Önce Pending durumunda kalan ve asılı olan işlemler temizlenir (Resolve).
+
+Ardından daha önceden Success olmuş servislerin sırasıyla Compensation (telafi) adımları çalıştırılır. Örneğin; ödemede hata alındıysa, döngü bir önceki adım olan stok servisine gider ve düşülen stoğu geri ekleyecek telafi metodunu tetikler.
+
+Tüm geri sarım işlemi bittiğinde sipariş OrderCancelled state'ine gelir.
+
+Bu sayede tam bir ACID transaction olmasa da, dağıtık servisler arasında eventual consistency (nihai tutarlılık) güvenli bir şekilde sağlanmış olur.
+
+#### Peki Geri Sarım (Compensation) Hataya Düşerse Ne Olur?
+Geri sarım işlemlerinin de kendi içinde başarısız olma ihtimali vardır (örneğin, stok servisi düşülen stoğu geri eklerken timeout yiyebilir). Böyle bir durumda ilk başta sistemde kritik bir kırılma yaşanmaz. Hata sayısı doğrudan veritabanına yazılır ve orchestration objesi Failed state'inde bekletilir.
+
+Arka plandaki consumer bu yarım kalan işlemi tekrar çözmeye çalıştığında, DB'de tutulan deneme sayısını kontrol eder. Eğer bu sayı sistemde belirlenmiş olan eşiği geçerse, artık otomatik kurtarmanın mümkün olmadığı anlaşılır ve yardım ekibine manuel müdahale için bir ticket oluşturulur. Eşik henüz aşılmamışsa, sistem telafi adımını gerçekleştirmeyi tekrar dener.
+
 ## Choreography ile çözüm
     
 ![Akış Şeması](resources/Choreography.png)
+
+Bu yapıda merkezi bir state machine yoktur. Servisler birbirlerini doğrudan çağırmazlar. Bunun yerine RabbitMQ gibi bir Event Bus üzerinden direkt olarak haberleşirler. 
+
+Akışın nasıl işlediğini adım adım inceleyelim:
+
+#### Local State ve "Pending" Yaklaşımı
+- Orchestration'da tüm state merkezi bir veritabanında tutulurken, Choreography'de her servis (Stock, Payment, Shipment) kendi state'ini kendi yerel veritabanında (LocalDb) yönetir.
+
+Bir servis tetiklendiğinde işlemler şu sırayla gerçekleşir:
+
+Initial Save: Servis işlemi yapmadan hemen önce yerel veritabanına correlationId, idempotencyKey ve currentStatus: pending (eğer bir geri sarım işlemiyse compensationPending) olarak bir kayıt atar. Bu, yine elektrik kesintisi veya çökme durumlarına karşı alınan bir sigortadır.
+
+Servis kendi iş mantığını (stok düşme, ödeme alma vs.) çalıştırır. bu aynı zamanda bir idempotency kontrolüdür.
+
+İşlem başarılıysa (OnSuccess) veya başarısızsa (OnFail), yerel veritabanındaki kayıt success veya failed olarak güncellenir. Ardından Event Bus'a bir event fırlatılır (örneğin: StockServiceSuccess veya StockServiceFailed).
+
+ Event başarıyla RabbitMQ'ya iletildikten sonra yerel veritabanına tekrar gidilir ve eventPublished alanına o anın zaman damgası (Timestamp) yazılır.
+
+#### Projector (Senkronizasyon ve Okuma Modeli)
+Ortada merkezi bir yönetici olmadığı için, "Sipariş ne durumda?" sorusunun cevabını verecek bir yapıya ihtiyaç vardır. Burada Projector devreye girer.
+
+Projector, RabbitMQ'daki tüm event'leri dinler ve bunları kendi veritabanına yazar (ardından RabbitMQ'ya Ack gönderir).
+
+İstemci (Client) bir sipariş POST isteği attığında, siparişin durumunu (200 Completed, 400 Failed, 425 Still Processing) öğrenmek için bu Projector'u sorgular.
+
+Eğer servislerin işlemi bitirmesi belirlenen retry süresini aşarsa, sistem "Sync" modelden çıkar ve istemci tarafında polling yöntemine geçilir.
+
+Arka Plan Koruyucuları: WatchHog Consumer'lar
+Dağıtık sistemlerin en büyük sorunu olan "yarım kalmış işlemler" ve "kayıp mesajlar", her servisin kendi içinde çalışan WatchHog arka plan servisleri ile çözülür:
+
+**WatchHog Pending Consumer**: Yerel veritabanını tarar ve Pending statüsünde kalmış kayıtları bulur. Eğer işlemin üzerinden geçen zaman (TTL - Time to Live) belirlenen eşiği aşmışsa, servisi yeniden başlatır. Eğer bu denemeler "N" sayısını geçerse işlemi "Failed" durumuna çeker. Eğer bu bir compensation adımıysa ve sürekli başarısız oluyorsa, Orchestration'da olduğu gibi destek ekibine manuel bir bilet oluşturur.
+
+**WatchHog Null Event Consumer**: Servis işlemi başarıyla yapmış, statüyü success yapmış ama tam RabbitMQ'ya event fırlatacakken çökmüş olabilir. Bu consumer, veritabanında eventPublished: null olan kayıtları bulur ve o event'leri Event Bus'a tekrar gönderir.
+
+#### Idempotency Kontrolü
+Sistemde WatchHog'lar sürekli yarım kalan işleri tekrar tetiklediği veya event'leri tekrar fırlattığı için, aynı eventin bir servise birden fazla kez gelme ihtimali çok yüksektir. Ancak şemanın en altında da belirtildiği gibi, kopya event'ler bir sorun teşkil etmez.
+
+Çünkü her servis, işlemi yapmadan önce gelen isteğin IdempotencyKey'ini kendi veritabanında kontrol eder. Eğer o anahtara sahip işlem daha önce yapılmışsa, işlemi es geçer ve sistemin tutarlılığını korur.
+
+#### Peki Bir Servis Fail Olduğunda Nasıl Doğru Şekilde Compensate Atılıyor?
+
+Choreography mimarisinde servisler birbirlerine doğrudan değil, fırlattıkları event'ler aracılığıyla zincir gibi bağlı bir yapıda çalışırlar. Mimari tarafta kurulan interface, abstract class ve helper'lar sayesinde sürecin zincirin hangi aşamasında olduğu rahatlıkla takip edilebilir. Buradaki en kritik kural, sisteme dahil olan her servisin (veya servis kümelerinin) kendi içerisinde mutlaka bir telafi (compensating) metodunu barındırmak zorunda olmasıdır.
+
+Bu yapıda servisler, standart olarak ServiceTriggerEvent ve ServiceCompansateTriggerEvent (telafi tetikleyici olaylar) sağlamak zorundadırlar. Servisler birbirlerinin başarı ve başarısızlık durumlarını sırayla dinleyip reaksiyon gösterdikleri için, aslında sistemin kendi doğası gereği arka planda gizli bir LIFO düzeni kurulmuş olur.
+
+Örnek vermek gerekirse; zincirin ileri aşamalarından biri olan Shipment servisi herhangi bir hatadan dolayı OnServiceFailed event'i fırlattığında, zincirde ondan bir önceki adım olan Payment servisi bu event'i doğrudan yakalar. Payment servisi, aldığı bu hata mesajı üzerine kendi state'ini hemen geri sarım (telafi) moduna günceller, müşteri bakiyesini iade edecek telafi işlemlerini işletir ve işlemi Db'ye aldıktan sonra RabbitMQ'ya Ack atar.
+
+Bu zincirleme ve birbirini tetikleyen geri sarım kurgusu sayesinde, ortada merkezi bir yönetici olmamasına rağmen sistemin nihai tutarlılığı (eventual consistency) uçtan uca korunmuş olur.
