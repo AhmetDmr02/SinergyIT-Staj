@@ -550,10 +550,10 @@ Burada dikkat etmeniz gereken bir nokta var: Eğer bu adımlardan herhangi biri 
 
 ## Orchestration Yaklaşımı ile çözüm
 
-    ![Akış Şeması][resources/Orchestration.png]
+![Akış Şeması](resources/Orchestration.png)
     
-	![State Şeması][resources/OrchestrationState.png]
+![State Şeması](resources/OrchestrationState.png)
 
 ## Choreography ile çözüm
     
-	![Akış Şeması][resources/Choreography.png]
+![Akış Şeması](resources/Choreography.png)
