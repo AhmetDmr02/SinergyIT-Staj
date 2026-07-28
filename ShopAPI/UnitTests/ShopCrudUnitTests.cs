@@ -54,7 +54,7 @@ namespace SinergyIT_Staj.ShopAPI.UnitTests
             _mockRepo.Setup(r => r.SaveChanges()).Returns(Task.CompletedTask);
             _mockMapper.Setup(m => m.Map<ProductDto>(unmappedEntity)).Returns(expectedResultDto);
 
-            var shopCreateObject = new ShopCreateProduct(_mockRepo.Object, _mockMapper.Object);
+            var shopCreateObject = new ShopCreateProduct(null,_mockRepo.Object, _mockMapper.Object);
 
             var result = await shopCreateObject.Handle(inputDto);
 

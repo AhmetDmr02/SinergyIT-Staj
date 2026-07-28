@@ -8,6 +8,7 @@ using SinergyIT_Staj.ShopAPI;
 using SinergyIT_Staj.ShopAPI.CRUD;
 using SinergyIT_Staj.ShopAPI.Interfacecs;
 using AutoMapper;
+using SinergyIT_Staj;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -51,6 +52,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseMiddleware<RequestLoggingMiddleware>();
 
 app.UseHttpsRedirection();
 

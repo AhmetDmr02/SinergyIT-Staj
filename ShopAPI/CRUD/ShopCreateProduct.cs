@@ -5,23 +5,27 @@ namespace SinergyIT_Staj.ShopAPI.CRUD
 {
     public class ShopCreateProduct
     {
-        private IProductRepository _repository;
+        private ILogger<ShopCreateProduct> _logger;
+        private IProductRepository _repo;
         private IMapper _mapper;
 
-        public ShopCreateProduct(IProductRepository repository, IMapper mapper)
+        public ShopCreateProduct(ILogger<ShopCreateProduct> logger, IProductRepository repo, IMapper mapper)
         {
-            _repository = repository;
+            _logger = logger;
+            _repo = repo;
             _mapper = mapper;
         }
 
         public async Task<ProductDto> Handle(ProductDto dto)
         {
-            Product product = _mapper.Map<Product>(dto);
+            _logger?.LogInformation("Ürün ekleme başlatıldı: {ProductName}", dto.ProductName);
 
-            await _repository.Add(product);
-            await _repository.SaveChanges();
+            var entity = _mapper.Map<Product>(dto);
+            await _repo.Add(entity);
+            await _repo.SaveChanges();
 
-            return _mapper.Map<ProductDto>(product);
+            _logger?.LogInformation("Ürün başarıyla eklendi: {ProductId}", entity.Id);
+            return _mapper.Map<ProductDto>(entity);
         }
     }
 }

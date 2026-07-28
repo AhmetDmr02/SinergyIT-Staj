@@ -101,6 +101,8 @@ using SinergyIT_Staj.BankAPI.Transaction;
 using Xunit;
 using BankServiceClass = SinergyIT_Staj.BankAPI.BankServiceProvider.BankServiceProvider;
 
+// Normal şartlarda kodun içinde summary bloklarını yazmadım fakat burada okunabilir olması için ayrıca detaylandırdım
+
 namespace SinergyIT_Staj.BankAPI.Xunit_Moq_Tests
 {
     public class BankServiceProviderTests
@@ -116,7 +118,7 @@ namespace SinergyIT_Staj.BankAPI.Xunit_Moq_Tests
 
         /// <summary>
         /// Kart numarasının son hanesine göre ilgili TestCase sınıfının (TimeoutCase, NotEnoughFundsCase veya Başarılı durum) 
-        /// doğru şekilde tetiklenip uygun yanıtı döndüğünü test eder.
+        /// doğru şekilde tetiklenip uygun yanıtı döndüğünü test ediyor.
         /// </summary>
         [Theory]
         [InlineData("4111111111119999", true, "Success")]
@@ -420,8 +422,8 @@ namespace SinergyIT_Staj.ShopAPI.UnitTests
 
         #endregion
 
-        #region Delete Testwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
-
+        #region Delete Test
+		
         /// <summary>
         /// Veritabanında bulunmayan bir ID (999) silinmek istendiğinde işlemin false döndüğünü,
         /// Repository'nin Delete veya SaveChanges metodlarının kesinlikle ÇAĞRILMADIĞINI (Times.Never) denetler.
@@ -502,6 +504,9 @@ Domain modelleri ile DTO nesneleri arasındaki nesne haritalama (mapping) işlem
 ShopAPI içerisindeki ekleme (`ShopCreateProduct`), okuma (`ShopReadProduct`), güncelleme (`ShopUpdateProduct`) ve silme (`ShopRemoveProduct`) sınıflarının birim testleri yürütülürken gerçek veritabanı yerine `IProductRepository` arayüzü Moq ile taklit edilir. 
 
 Ayrıca *ShopController.cs* ile local MSSQL kullanarak tabloların oluşturulmasını ve ShopAPI içerisindeki CRUD işlemlerini bizzat swagger ile test edip SQL Object Explorer üzerinden gözlemledim.
+    
+![DB](resources/MSSQL.png)
+
 ---
 
 # Saga Patterns
@@ -644,3 +649,279 @@ Bu yapıda servisler, standart olarak ServiceTriggerEvent ve ServiceCompansateTr
 Örnek vermek gerekirse; zincirin ileri aşamalarından biri olan Shipment servisi herhangi bir hatadan dolayı OnServiceFailed event'i fırlattığında, zincirde ondan bir önceki adım olan Payment servisi bu event'i doğrudan yakalar. Payment servisi, aldığı bu hata mesajı üzerine kendi state'ini hemen geri sarım (telafi) moduna günceller, müşteri bakiyesini iade edecek telafi işlemlerini işletir ve işlemi Db'ye aldıktan sonra RabbitMQ'ya Ack atar.
 
 Bu zincirleme ve birbirini tetikleyen geri sarım kurgusu sayesinde, ortada merkezi bir yönetici olmamasına rağmen sistemin nihai tutarlılığı (eventual consistency) uçtan uca korunmuş olur.
+
+---
+
+# Logging Nedir?
+
+Logging, kısaca uygulamanın kendi işlemlerini kaydetmesidir. Canlı ortamda debugger bağlama şansımız olmadığı için, sistemde bir şeyler patladığında (örneğin müşteri ödeme yapamadığında) hatanın nerede, ne zaman ve hangi parametrelerle gerçekleştiğini bulmamızı sağlar. Logging, uygulamanın şeffaf ve izlenebilir bir hale gelmesini sağlar.
+
+## Log, Metric ve Trace Arasındaki Fark
+
+### Log
+
+Log, sistemde belirli bir anda gerçekleşen tekil ve ayrık bir olayın kaydıdır. Kendi Saga Pattern kurgumuzdaki örnekle anlatmak gerekirse:
+
+```
+[14:02:03] INFO  OrderId=45 - Stok rezervasyonu başlatıldı (State: ReservingStock)
+[14:02:04] INFO  OrderId=45 - StockService Success, ProcessedServicesDb updated
+[14:02:05] ERROR OrderId=45 - PaymentService timeout, State: OrderFailed
+```
+
+Log bize "tam olarak ne oldu" sorusunun cevabını verir, ama tek başına bir log satırı, sistemin genelinde neler olup bittiğine dair bir fikir vermez. Yani PaymentService timeout satırını görürüm ama bu tek seferlik bir arıza mı yoksa son 10 dakikadır süregelen bir durum mu, logdan anlayamam.
+
+#### Metric
+
+Metric, sistemin genel sağlığını gösteren, zaman içinde kümülatif ve sayısal olarak toplanan değerlerdir. Bizim örneğimizde WatchHog consumer'ları düşünürsek:
+
+- "Son 5 dakikada Pending durumunda kalan ve TTL eşiğini aşan işlem sayısı: 12"
+- "BankAPI'ye giden isteklerin %8'i Timeout Case'e düşüyor"
+- "RabbitMQ kuyruğunda bekleyen mesaj sayısı: 340"
+
+Metric'in gücü, tekil bir olayı değil, eğilimi göstermesidir. Tek bir timeout logunda paniğe gerek yoktur ama metric üzerinden "son 10 dakikada timeout oranı %2'den %25'e çıktı" görürsem, bu bana sistemsel bir sıkıntı olduğunu belli eder.
+
+#### Trace
+
+Trace ise bir isteğin sistemdeki uçtan uca yolculuğunu gösterir. Bizim mimarimizde bir sipariş isteği geldiğinde:
+
+```
+Gateway (2ms) -> ShopAPI (15ms) -> BankAPI (450ms) - ödeme işlemi beklenenden yavaş! -> RabbitMQ (3ms) - event publish
+```
+
+Trace, her adımın ne kadar sürdüğünü ve hangi servisin "parent-child" ilişkisiyle hangisini tetiklediğini gösterir. Hangi loga bakacağımı bile trace sayesinde biliyorum, çünkü sorunun BankAPI adımında olduğunu görmüş oluyorum.
+
+#### Seviyelerin hiyerarşisi
+
+.NET'te LogLevel enum'u şu sırayla gider
+
+```
+Trace (0) < Debug (1) < Information (2) < Warning (3) < Error (4) < Critical (5)
+```
+
+- Trace:  En ayrıntılı, adım adım akış. "Metod X'e girildi, parametre Y=5". O kadar detaylı ki production'da neredeyse hiç açılmaz, sadece çok derin bir bug ararken geçici olarak açılır.
+- Debug: Geliştirici için teşhis bilgisi. "SQL sorgusu şu şekilde üretildi", "Cache'te bulunamadı, DB'ye gidiliyor". Development ortamında faydalı, production'da genelde kapalı tutulur.
+- Information: Normal iş akışı olayları. Bizim örneğimizdeki "Ürün başarıyla eklendi: {ProductId}" gibi sistem beklendiği gibi çalışıyor, bunu kaydediyoruz ama alarm gerektirmiyor.
+- Warning: Beklenmedik ama sistemi durdurmayan durumlar. Kurtardık, ama bu normal akış da değildi, göz atılması gereken bir durum.
+- Error: İşlemi başarısız kılan ama uygulamayı ayakta tutan hatalar. Bizim PaymentService timeout senaryosu buna örnek olabilir.
+- Critical: Sistemin çalışamaz hale geldiği, acil müdahale gereken durumlar. Örneğin, Veritabanı tamamen erişilemez durumda.
+--- 
+
+## Structured Logging Nedir Avantajları Ne?
+
+Düz metin logging'de log satırı sadece bir string'dir
+
+```
+[14:02:05] ERROR PaymentService timeout for OrderId 45, CardNumber 4111111111111234
+```
+
+İnsan gözüyle okunabilir ama makine için bu bir string problemlidir. "Son 1 saatte hangi OrderId'ler timeout aldı?" diye sormak istediğimde, log toplama sistemi bu string'in içinden OrderId kelimesinden sonraki sayıyı regex ile çekmek zorunda kalır çoğunlukla kırılgan, yavaş ve formatta ufak bir değişiklik olduğunda bozulan bir yöntem.
+
+Structured logging'de ise aynı olay, *key-value* çiftleri halinde tutulur:
+
+```csharp
+Log.Error("PaymentService timeout for {OrderId}, Card ending {CardLastFour}", 45, "1234");
+```
+
+Bu satır arka planda şuna benzer bir yapıya dönüşür:
+
+```json
+{
+  "Timestamp": "2026-07-28T14:02:05Z",
+  "LogLevel": "Error",
+  "Message": "PaymentService timeout for 45, Card ending 1234",
+  "OrderId": 45,
+  "CardLastFour": "1234"
+}
+```
+
+OrderId artık ayrı, sorgulanabilir bir alan. Kibana'da OrderId: 45 diye filtreleyebilirim, CardLastFour bazında agregasyon çıkarabilirim hem de hiçbir regex yazmadan. Bizim BankAPI'deki IdempotencyKey, TransactionId gibi alanları düşünürsek, structured logging olmadan "bu IdempotencyKey ile ilgili tüm logları bul" sorgusu zahmetli olurdu.
+
+## Log Formatı Olarak JSON Seçmenin Artı/Eksi Yönleri
+
+Artılardan başlayacak olursak JSON, 
+
+- Elasticsearch gibi sistemlerle native uyumlu parse etmek için ekstra bir katmana gerek kalmaz.
+
+- Nested/karmaşık veri taşıyabilir. Örneğin bizim PaymentRequest objesini olduğu gibi loga entegre edebilirim
+
+```json
+{ "OrderId": 45, "Request": { "CardNumber": "...1234", "Amount": 100.00 } }
+```
+
+ayrıca alan bazlı sorgulama ve filtreleme çok kolay.
+
+Eksilere gelecek olursak, 
+
+- Terminalde elle okumak zorlaşır geliştirici local ortamda çalıştırırken konsolda JSON blob'u görmek, düz metne göre çok daha gürültülü.
+- Şema disiplini gerektirir bir yerde OrderId int, başka bir yerde string olarak loglanırsa conflict yaşanabilir.
+- Düz metne ya da direct binaryye göre çok daha verbose her satırda alan isimleri ("OrderId":, "Level":) tekrar tekrar yazılır, bu da disk ve network maliyetini artırır.
+- Özellikle Web kısmında çok önemli olmasa da Serialize/deserialize maliyeti CPU açısından düz string'e göre biraz daha yüksektir.
+
+## ILogger Nasıl Çalışır, Kategori Kavramı Nedir?
+
+.NET'te loglama ILogger<T> arayüzü üzerinden, dependency injection ile yapılır. Bizim `ShopCreateProduct` sınıfını örnek alalım:
+
+```csharp
+public class ShopCreateProduct
+{
+    private ILogger<ShopCreateProduct> _logger;
+    private IProductRepository _repo;
+    private IMapper _mapper;
+
+    public ShopCreateProduct(ILogger<ShopCreateProduct> logger, IProductRepository repo, IMapper mapper)
+    {
+        _logger = logger;
+        _repo = repo;
+        _mapper = mapper;
+    }
+
+    public async Task<ProductDto> Handle(ProductDto dto)
+    {
+        _logger.LogInformation("Ürün ekleme başlatıldı: {ProductName}", dto.ProductName);
+        
+        var entity = _mapper.Map<Product>(dto);
+        await _repo.Add(entity);
+        await _repo.SaveChanges();
+
+        _logger.LogInformation("Ürün başarıyla eklendi: {ProductId}", entity.Id);
+        return _mapper.Map<ProductDto>(entity);
+    }
+}
+```
+
+Buradaki ILogger<ShopCreateProduct> generic parametresi, kategoriyi oluşturur. Bunun önemi şu, appsettings.json'da minimum log seviyesini kategori bazında ayarlayabilirim yani "ShopAPI namespace'i altındaki her şeyi Debug seviyesinde logla, ama Microsoft.EntityFrameworkCore'ü Warning seviyesinde tut" gibi ayrım yapabilirim.
+
+## appsettings.json ile Minimum Level ve Kategori Bazlı Filtre
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Microsoft.EntityFrameworkCore": "Warning",
+      "SinergyIT_Staj.BankAPI": "Debug",
+      "SinergyIT_Staj.ShopAPI.CRUD": "Debug"
+    }
+  }
+}
+```
+
+Default her kategori için geçerli olan normal seviyedir. Daha spesifik bir kategoritanımlanırsa, o kategori ve altındaki her şey için Default'u override eder.
+
+## ASP.NET Core'da Request/Response Loglama Nerede ve Nasıl Uygulanmalıdır?
+
+doğru yeri middleware katmanıdır controller içine gömülmez, çünkü her request/response'u tek tek her controller'da elle loglamak direkt olarak kötü ve yanlış bir yaklaşımdır.
+
+```csharp
+public class RequestLoggingMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly ILogger<RequestLoggingMiddleware> _logger;
+
+    public RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
+    {
+        _next = next;
+        _logger = logger;
+    }
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var sw = Stopwatch.StartNew();
+        
+        _logger.LogInformation("İstek başladı: {Method} {Path}", context.Request.Method, context.Request.Path);
+
+        await _next(context);
+
+        sw.Stop();
+        _logger.LogInformation("İstek bitti: {Method} {Path} - {StatusCode} ({ElapsedMs}ms)",
+            context.Request.Method, context.Request.Path, context.Response.StatusCode, sw.ElapsedMilliseconds);
+    }
+}
+```
+
+`Program.cs`'de pipeline'a eklenir:
+
+```csharp
+app.UseMiddleware<RequestLoggingMiddleware>();
+```
+
+Tek bir yerden, her endpoint için otomatik olarak request/response bilgisi loglanmış olur. ShopController'a yeni bir endpoint eklesem bile hiçbir ek kod yazmadan otomatik loglanır.
+
+---
+
+# Serilog
+
+## Serilog'ta Sink Nedir? Yaygın Sink Örnekleri Nelerdir?
+
+Sink, Serilog'un ürettiği log olayının nereye yazılacağını tanımlayan hedeftir. Bir log olayı aynı anda birden fazla sink'e gönderilebilir. Yani tek bir Log çağrısı hem konsola hem dosyaya hem Elasticsearch'e aynı anda düşebilir.
+
+Yaygın sink'ler,
+
+- Console, development sırasında terminalde canlı görmek için
+- File, local dosyaya, genelde günlük rotasyonla
+- Seq, Serilog'un kendi ürettiği, structured log'lar için özel bir görselleştirme/arama arayüzü.
+- Elasticsearch, Çok büyük ölçekli sistemlerde tüm altyapı loglarını tek bir merkezde toplamak, yüksek performanslı arama ve Kibana ile analitik/görselleştirme yapmak için.
+
+## Enricher Nedir? MachineName, ThreadId, EnvironmentUserName Gibi Alanlar Nasıl Eklenir?
+
+Enricher, her log olayına otomatik olarak ekstra alan/bilgi ekleyen bir mekanizmadır — yani ben her Log.Information(...) çağrısında elle "bu hangi makineden geldi" yazmak zorunda kalmam, enricher bunu benim yerime her satıra otomatik iliştirir.
+
+```csharp
+Log.Logger = new LoggerConfiguration()
+    .Enrich.WithMachineName()
+    .Enrich.WithThreadId()
+    .Enrich.WithEnvironmentUserName()
+    .Enrich.WithProperty("Service", "ShopAPI")  // sabit, elle eklenen bir alan
+    .WriteTo.Console()
+    .CreateLogger();
+````
+
+## appsettings.json ile Serilog Konfigürasyonu Kodla Kurulumun Farkı Nedir?
+
+appsettings.json üzerinden konfigürasyonu, Elastic.Serilog.Sinks paketi ile böyle yapılabilir,
+
+```json
+{
+  "Serilog": {
+    "Using": [
+      "Serilog.Sinks.Console",
+      "Serilog.Sinks.File",
+      "Elastic.Serilog.Sinks"
+    ],
+    "MinimumLevel": {
+      "Default": "Information",
+      "Override": {
+        "Microsoft.EntityFrameworkCore": "Warning",
+        "SinergyIT_Staj.BankAPI": "Debug"
+      }
+    },
+    "WriteTo": [
+      { "Name": "Console" },
+      {
+        "Name": "File",
+        "Args": { 
+          "path": "logs/shopapi-.txt", 
+          "rollingInterval": "Day" 
+        }
+      },
+      {
+        "Name": "Elasticsearch",
+        "Args": {
+          "nodes": [ "http://localhost:9200" ]
+        }
+      }
+    ],
+    "Enrich": [ "FromLogContext", "WithMachineName", "WithThreadId" ],
+    "Properties": {
+      "Service": "BankAPI"
+    }
+  }
+}
+```
+
+`Program.cs`'de bunu kolayca okuyabiliriz. Fakat olur da kod ile kurulum yaparsanız Elasticsearch URL'i değişirse veya bir sorunu çözmek için log seviyesini geçici olarak Information'dan Debug'a çekmek isterseniz C# kodunu değiştirip, projeyi baştan derleyip sunucuya yeniden deploy etmek zorunda kalırız.
+Bu nedenle konfigürasyon ile yapmak sunucudaki uygulamayı redeploy etmeden sadece appsettings.json dosyasını açıp "Information" yerine "Debug" yazıp kaydettiğinde, .NET uygulamayı baştan derlemeye gerek kalmadan yeni log seviyesine anında geçirip kolaylık sağlar.
+
+> NOT: Bu README'nin kendisi AI ile yazılmamıştır fakat noktalama işaretleri ve gramer konusunda yardım aldım. Eğer aklınıza takılan bir yer varsa burada yazan herhangi bir kısmı beraber ele alıp inceleyebiliriz. Teşekkürler!
+
